@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>積木神經網路:拼一拼,看懂深度學習</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/drawflow/dist/drawflow.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/wiki.css">
+<script src="https://cdn.jsdelivr.net/npm/drawflow/dist/drawflow.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span><span class="brand-name">積木神經網路</span><span class="brand-sub">拼一拼,看懂深度學習</span></span>
+  </div>
+  <div class="hdr-group">
+    <label class="tpl-pick"><span>範本</span>
+      <select id="tpl">
+        <option value="">選一個經典架構…</option>
+      </select>
+    </label>
+    <button id="btn-guide" data-card hidden title="這個範本出自哪篇論文、資料怎麼流">範本導覽</button>
+  </div>
+  <button id="btn-ai" class="ai-btn" title="把需求整理成提問,貼到你自己的 ChatGPT / Claude / Gemini,再把 AI 給的架構貼回來放上畫布">💬 請 AI 幫忙</button>
+  <span class="spacer"></span>
+  <div class="hdr-group quiet">
+    <button id="btn-export" class="ghost" title="把目前的架構存成檔案(JSON)">⤓ 存檔</button>
+    <button id="btn-import" class="ghost" title="開啟之前存的架構檔(JSON)">⤒ 開啟</button>
+    <input type="file" id="file-import" accept=".json,application/json" hidden>
+    <button id="btn-clear" class="ghost" title="清空畫布">🗑 清空</button>
+  </div>
+  <a href="wiki.html" target="_blank" class="hdr-link" title="所有積木、名詞、錯誤與範本的說明(LLM Wiki)">📖 積木百科</a>
+</header>
+
+<main>
+  <aside id="palette">
+    <div class="side-head"><b>積木</b><button class="collapse" data-target="palette" title="收合積木庫">«</button></div>
+    <div id="palette-body"></div>
+  </aside>
+  <section id="editor-wrap">
+    <div id="drawflow"></div>
+    <div id="crumb" hidden></div>
+    <div id="group-bar">
+      <button id="btn-group-mode" title="點選多塊積木,組成一個模組(也可以按住 Ctrl 點選)">組模組</button>
+      <span id="group-tools" hidden>
+        已選 <b id="group-count">0</b> 塊
+        <input id="group-name" value="MyBlock" size="9" title="模組名稱(英文字母、數字、底線)">
+        <button id="btn-group-make" class="primary">組成模組</button>
+        <button id="btn-group-cancel">取消</button>
+      </span>
+      <span id="group-msg" class="small"></span>
+    </div>
+    <div id="global-msg" hidden></div>
+    <div id="ai-float" hidden></div>
+    <div class="canvas-hint">點左邊的積木加入畫布・從右側圓點拖到下一塊的左側圓點連線・選取後按 Delete 刪除</div>
+    <div class="zoom-ctl">
+      <button id="zoom-in" title="放大">+</button><button id="zoom-out" title="縮小">−</button><button id="zoom-fit" title="全部顯示">⤢</button>
+    </div>
+  </section>
+  <aside id="inspector">
+    <div class="side-head"><button class="collapse" data-target="inspector" title="收合說明面板">»</button><b>說明與參數</b></div>
+    <div id="inspector-body"><div class="muted">點一塊積木,這裡會顯示它的講解和參數。</div></div>
+  </aside>
+</main>
+<div id="splitter" title="上下拖動,調整畫布高度;按兩下三欄全部顯示">
+  <div class="split-tools">
+    <span class="grip" aria-hidden="true">⠿</span>
+    <span class="split-lbl">顯示</span>
+    <button data-pane="top" class="on" title="顯示/隱藏上方的畫布">畫布</button>
+    <button data-pane="mid" class="on" title="顯示/隱藏中間的每一層形狀(只剩它時會自動換行,一次看完整個架構)">每一層</button>
+    <button data-pane="bot" class="on" title="顯示/隱藏下方面板(資料流/程式碼/訓練)">下方面板</button>
+    <button data-pane="all" class="split-reset" title="三欄全部顯示">↺ 全部</button>
+  </div>
+</div>
+
+<section id="bottom">
+  <div class="bottom-bar">
+    <div class="tabs" id="mode-tabs">
+      <button data-mode="flow" class="on">① 資料流</button>
+      <button data-mode="code">② 程式碼</button>
+      <button data-mode="train">③ 訓練</button>
+    </div>
+    <div class="player">
+      <button id="p-first" title="回到第一層">⏮</button>
+      <button id="p-prev" title="上一層">◀</button>
+      <button id="p-play" title="逐層播放">⏵ 播放</button>
+      <button id="p-next" title="下一層">▶</button>
+      <span id="p-pos" class="muted small"></span>
+    </div>
+    <div id="epoch-box" class="epoch-box">
+      <span id="epoch-none" class="badge">還沒有訓練紀錄:顯示的是未訓練的模型 <button id="go-train" class="link">到 ③ 訓練</button></span>
+      <span id="epoch-has" hidden>
+        <span id="rec-tag" class="badge"></span>
+        <label>第 <b id="epoch-val">0</b> / <span id="epoch-max">0</span> 個 epoch
+          <input type="range" id="epoch-slider" min="0" max="0" value="0"></label>
+      </span>
+    </div>
+  </div>
+  <div id="strip"></div>
+
+  <div class="mode" id="mode-flow">
+    <div class="probe">
+      <div class="panel-title">輸入圖片</div>
+      <canvas id="pad" width="140" height="140" title="可以直接在這裡手寫"></canvas>
+      <div class="row">
+        <button id="pad-clear">清除重寫</button>
+        <label class="btn-like">上傳<input type="file" id="pad-upload" accept="image/*" hidden></label>
+      </div>
+      <div class="muted small">直接在黑色方框裡寫一個數字。</div>
+      <button id="load-samples">載入 MNIST 範例</button>
+      <div id="samples"></div>
+    </div>
+    <div class="flow-main">
+      <div class="tabs sub" id="flow-tabs">
+        <button data-sub="result" class="on">(b) 這一層的結果</button>
+        <button data-sub="op" id="tab-op">(c) 運算過程</button>
+      </div>
+      <div id="detail"></div>
+      <div id="op" hidden>
+        <div class="op-ctl">
+          <button id="op-play">⏵ 播放</button>
+          <button id="op-back">◀ 一步</button>
+          <button id="op-step">一步 ▶</button>
+          <button id="op-end">跳到結果</button>
+          <label>速度 <select id="op-speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+          <label id="op-sel-wrap"><span id="op-sel-label">通道</span> <select id="op-sel"></select></label>
+        </div>
+        <canvas id="op-canvas" width="900" height="330"></canvas>
+        <div id="op-info" class="muted small"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mode" id="mode-code" hidden>
+    <div class="code-bar">
+      <span class="muted small">左邊畫布的架構,用 PyTorch 寫出來就是這樣。播放時,目前這一層對應的程式碼會亮起來;點一行程式碼也會選到對應的積木。</span>
+      <button id="btn-copy">複製程式碼</button>
+    </div>
+    <pre id="code"></pre>
+  </div>
+
+  <div class="mode" id="mode-train" hidden>
+    <div class="hp-bar train-form">
+      <div class="hp-title"><b>超參數</b><span class="muted small">Colab、本機和快速試跑都用這組</span></div>
+      <label class="hp-f"><span>Epoch 數</span><input type="number" id="hp-epochs" min="1" max="50" step="1" value="5"></label>
+      <label class="hp-f"><span>學習率</span><select id="hp-lr"><option>0.1</option><option>0.01</option><option selected>0.001</option><option>0.0001</option></select></label>
+      <label class="hp-f"><span>Batch size</span><select id="hp-batch"><option>16</option><option>32</option><option selected>64</option><option>128</option></select></label>
+      <label class="hp-f"><span>優化器</span><select id="hp-opt"><option value="adam" selected>Adam</option><option value="sgd">SGD</option><option value="momentum">SGD + Momentum</option></select></label>
+      <div id="task-note" class="hp-task muted small">資料集:MNIST 手寫數字(28×28 灰階,10 類)。</div>
+    </div>
+    <div class="train-src">
+      <div class="panel-title">訓練紀錄</div>
+      <div id="rec-now" class="rec-now"></div>
+      <div id="train-status" class="muted small"></div>
+      <div id="rec-last" class="rec-last" hidden>
+        <div id="rec-last-text" class="small"></div>
+        <button id="btn-rec-last">載回上次的紀錄</button>
+      </div>
+      <div class="src-box">
+        <div class="src-q">要用哪種方式訓練?</div>
+        <div class="tabs sub src-tabs" id="src-tabs">
+          <button data-src="sample" class="on">範例</button>
+          <button data-src="colab">Colab</button>
+          <button data-src="local">本機 GPU</button>
+          <button data-src="quick">快速試跑</button>
+        </div>
+        <div class="src-pane" data-src="sample">
+          <div class="src-lead">直接看事先訓練好的結果</div>
+          <div class="muted small">在上方選 LeNet、VGG、ResNet 或 ViT 範本,會自動載入事先訓練好的結果。改了積木就會換回未訓練的模型;改回原樣,範例結果會再出現。</div>
+        </div>
+        <div class="src-pane" data-src="colab" hidden>
+          <div class="src-lead">用 Google 免費的 GPU 訓練</div>
+          <ol class="small">
+            <li>按「下載 Colab 筆記本」,上傳到 Google Colab。</li>
+            <li>全部執行。跑完會下載 training-record.json。</li>
+            <li>回來按「匯入訓練紀錄」。</li>
+          </ol>
+          <div class="row">
+            <button id="btn-notebook" class="primary">下載 Colab 筆記本</button>
+            <button id="btn-rec-import">匯入訓練紀錄</button>
+            <input type="file" id="file-rec" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <div class="src-pane" data-src="local" id="local-card" hidden>
+          <div class="src-lead">用你自己的顯示卡,進度即時顯示</div>
+          <div id="local-state" class="small"></div>
+          <ol class="small" id="local-setup">
+            <li>先裝好 Python 和 PyTorch(<a href="https://pytorch.org" target="_blank" rel="noopener">pytorch.org</a> 首頁有安裝指令)。</li>
+            <li><a href="local_trainer.py" id="local-dl" download>下載本機訓練程式</a>,在終端機執行 <code>python local_trainer.py</code>。</li>
+            <li>按「連線」,輸入它視窗上顯示的配對碼。</li>
+          </ol>
+          <div class="row" id="local-pair-row">
+            <input id="local-code" inputmode="numeric" maxlength="6" size="8" placeholder="配對碼">
+            <button id="local-connect">連線</button>
+          </div>
+          <label class="small" id="local-data" hidden>你的資料 zip(一類一個資料夾,只會傳給你電腦上的小幫手):<input type="file" id="local-zip" accept=".zip,application/zip"></label>
+          <div class="row" id="local-run-row" hidden>
+            <button id="local-train" class="primary">用自己的電腦訓練</button>
+            <button id="local-stop" disabled>停止</button>
+          </div>
+          <progress id="local-prog" value="0" max="1" hidden></progress>
+          <div id="local-msg" class="muted small"></div>
+        </div>
+        <div class="src-pane" data-src="quick" id="quick" hidden>
+          <div class="src-lead">在瀏覽器裡跑一下(資料少、結果粗略)</div>
+          <label class="hp">訓練資料量 <select id="hp-size"><option>1000</option><option>2000</option><option selected>5000</option><option>10000</option></select></label>
+          <div class="row">
+            <button id="btn-train" class="primary">開始試跑</button>
+            <button id="btn-stop" disabled>停止</button>
+            <button id="btn-reset">回到未訓練</button>
+          </div>
+          <progress id="train-prog" value="0" max="1"></progress>
+          <div id="quick-note" class="muted small">驗證集 1,000 張。訓練都在你的瀏覽器裡進行。</div>
+        </div>
+      </div>
+      <button id="btn-rec-export">⤓ 匯出目前的訓練紀錄</button>
+    </div>
+    <div class="train-charts">
+      <div class="chart-card"><canvas id="chart-loss" width="380" height="190"></canvas></div>
+      <div class="chart-card"><canvas id="chart-acc" width="380" height="190"></canvas></div>
+      <div class="chart-note muted small">用上方的 epoch 滑桿,看模型在不同階段的樣子;「資料流」的每一層也會跟著換。</div>
+    </div>
+    <div class="train-side">
+      <div class="panel-title">這張圖的預測</div>
+      <div id="train-pred"></div>
+      <div id="confusion-wrap" hidden>
+        <div class="panel-title">混淆矩陣</div>
+        <div id="train-confusion"></div>
+      </div>
+      <div class="panel-title">第一層卷積核</div>
+      <div id="train-kernels" class="muted small"></div>
+    </div>
+  </div>
+</section>
+
+<dialog id="ai-dlg">
+  <div class="ai-head">
+    <b>💬 請 AI 幫忙</b>
+    <button id="ai-close" title="關閉">✕</button>
+  </div>
+  <div class="muted small">網站不會連到任何 AI,也不需要金鑰:把整理好的提問貼到你自己的 ChatGPT、Claude 或 Gemini,再把回覆貼回來。AI 講得太抽象時,就讓它的答案變成畫布上看得到形狀、能播放的架構。</div>
+  <div class="tabs sub" id="ai-tabs">
+    <button data-ai="build" class="on">請 AI 幫我拼架構</button>
+    <button data-ai="ask">問 AI 這一層</button>
+  </div>
+  <div id="ai-build">
+    <div class="ai-step">
+      <b>① 你想要什麼架構?</b>
+      <textarea id="ai-req" rows="3" placeholder="例如:幫我拼一個小型 ResNet 分類 CIFAR-10;或:我看不懂 U-Net 的跳接,拼一個最簡單的給我看"></textarea>
+      <label class="small"><input type="checkbox" id="ai-cur"> 以目前畫布上的架構為基礎修改(會附上現在每一層的形狀)</label>
+      <div class="row"><button id="ai-copy" class="primary">複製給 AI 的提問</button><span id="ai-copy-msg" class="small"></span></div>
+      <details id="ai-build-prev"><summary class="small">看看會複製什麼</summary><pre id="ai-build-pre" class="ai-pre"></pre></details>
+    </div>
+    <div class="ai-step">
+      <b>② 把 AI 的回覆整段貼在這裡</b>
+      <textarea id="ai-reply" rows="6" placeholder="整段貼上就好,網站會自己找出裡面的 JSON;寫法和網站不一樣的地方(例如 Dense、kernel_size、activation='relu')會自動換掉並告訴你。"></textarea>
+      <div class="row">
+        <button id="ai-load" class="primary">檢查並放上畫布</button>
+        <label class="small"><input type="checkbox" id="ai-anim" checked> 一塊一塊放上去</label>
+      </div>
+      <div id="ai-parse-msg"></div>
+      <div class="muted small">放上畫布會取代目前的架構;放上去之後可以按「復原」換回來。</div>
+    </div>
+  </div>
+  <div id="ai-ask" hidden>
+    <div id="ai-ask-target" class="small"></div>
+    <label class="small">你想問什麼?(空白就問「這一層具體做了什麼、形狀為什麼這樣變」)</label>
+    <textarea id="ai-q" rows="3" placeholder="例如:為什麼通道從 6 變成 16?這些數字是怎麼算出來的?"></textarea>
+    <div class="row"><button id="ai-ask-copy" class="primary">複製提問(附上這一層的實際數字)</button><span id="ai-ask-msg" class="small"></span></div>
+    <details id="ai-ask-prev"><summary class="small">看看會複製什麼</summary><pre id="ai-ask-pre" class="ai-pre"></pre></details>
+  </div>
+</dialog>
+
+<script type="module" src="js/demo.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

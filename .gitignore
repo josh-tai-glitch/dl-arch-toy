@@ -1,0 +1,5 @@
+.claude/
+__pycache__/
+*.pyc
+積木神經網路(原型)-screenshot.png
+docs/report/

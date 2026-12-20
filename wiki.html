@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>積木百科(LLM Wiki)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/wiki.css">
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+</head>
+<body class="wiki-page">
+<header>
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span><span class="brand-name">積木百科 <span class="tag" id="mode-tag">LLM Wiki</span></span><span class="brand-sub">每一塊積木、每個名詞的說明</span></span>
+  </div>
+  <a href="index.html" class="hdr-link">← 回到積木</a>
+  <span class="spacer"></span>
+  <span id="save-state" class="small"></span>
+</header>
+
+<section id="review-bar" class="w-bar" hidden>
+  <div id="w-stats" class="w-stats"></div>
+  <div class="w-gen">
+    <b>本機產生</b>
+    <select id="gen-model" title="Ollama 裡的模型"></select>
+    <button id="btn-gen" class="primary" disabled>產生待處理的頁</button>
+    <label class="small" title="自動檢查沒過的頁,自動退回(附上檢查結果)再重產">檢查沒過自動重產最多 <input id="gen-retry" type="number" min="0" max="5" value="3" style="width:3em"> 次</label>
+    <button id="btn-stop" hidden>停止</button>
+    <span id="gen-status" class="small">正在連線本機的 Ollama…</span>
+  </div>
+  <details id="w-prompt-edit">
+    <summary><b>編輯 prompt</b> <span id="pr-ver" class="small"></span></summary>
+    <div class="small muted">改了之後按「產生」,會自動存成新的版本號,並出現在下方的調整紀錄。<code>{links}</code>(全部名詞)、<code>{related}</code>(這一頁事實裡出現的名詞)、<code>{title}</code>、<code>{facts}</code>、<code>{note}</code>、<code>{old}</code> 會換成實際內容。</div>
+    <div id="pr-fields"></div>
+    <div class="row"><button id="pr-reset">還原成目前使用中的版本</button></div>
+  </details>
+  <div class="row">
+    <button id="btn-relint" title="用最新的自動檢查規則重新檢查所有已產生的頁(不改內容和審稿結果)">重新自動檢查全部頁</button>
+    <button id="btn-import">匯入 wiki.json</button>
+    <input type="file" id="file-wiki" accept=".json,application/json" hidden>
+    <button id="btn-export">匯出 wiki.json</button>
+    <button id="btn-nb" title="下載放好事實和最新 prompt 的 Colab 筆記本,給沒有顯示卡的電腦用">下載 Colab 筆記本</button>
+    <a href="wiki.html?view" target="_blank" class="small">預覽公開的百科(部署後別人看到的樣子)</a>
+  </div>
+  <details id="w-history">
+    <summary><b>調整紀錄</b>:每一輪的 prompt、自動檢查和審稿結果</summary>
+    <div id="w-rounds"></div>
+    <div id="w-prompts"></div>
+  </details>
+</section>
+
+<div class="w-main">
+  <aside class="w-list">
+    <div class="w-filters">
+      <input id="f-q" placeholder="搜尋標題">
+      <select id="f-kind"><option value="">全部種類</option><option value="block">積木</option><option value="term">名詞</option><option value="error">形狀錯誤</option><option value="template">範本</option></select>
+      <select id="f-status" class="review-only"><option value="">全部狀態</option><option value="pending">待審</option><option value="rejected">已退回</option><option value="ok">已通過</option><option value="missing">還沒產生</option></select>
+      <label class="small review-only"><input type="checkbox" id="f-lint"> 只看自動檢查有問題的</label>
+    </div>
+    <div id="w-items"></div>
+  </aside>
+  <section class="w-detail" id="w-detail"><div class="muted">從左邊選一頁。</div></section>
+</div>
+
+<script type="module" src="js/demo.js"></script>
+<script type="module" src="js/wikiview.js"></script>
+</body>
+</html>
