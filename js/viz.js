@@ -180,6 +180,7 @@ export function renderDetail(container, { node, act, extra = {} }) {
         bars.appendChild(row);
       }
       container.appendChild(bars);
+      if (isProb && extra.onAnswer) renderLoss(container, data, names, best, extra);
     } else {
       const cv = document.createElement('canvas');
       drawGrid(cv, 1, D, (i, j) => data[j], { cmap: diverging, size: [Math.min(520, D * 2), 24] });
@@ -207,6 +208,41 @@ function renderAttention(container, act, extra) {
 }
 
 // ---------- 折線圖 ----------
+// Softmax 下方的 loss 說明:單張圖片的交叉熵 = −ln(正確答案那一類的機率)
+const fmtP = (p) => (p >= 0.01 ? p.toFixed(3) : p >= 1e-4 ? p.toPrecision(2) : p.toExponential(1));
+function renderLoss(container, data, names, best, { answer, onAnswer }) {
+  const D = data.length, lnD = Math.log(D);
+  const box = el('div', 'loss-box');
+  const sel = document.createElement('select');
+  const unk = document.createElement('option'); unk.value = ''; unk.textContent = '不知道'; sel.appendChild(unk);
+  for (let i = 0; i < D; i++) { const o = document.createElement('option'); o.value = i; o.textContent = names ? names[i] : `${i}`; sel.appendChild(o); }
+  // 選單節點固定不動,只改旁邊的文字(保留焦點、不打斷資料流動畫)
+  const pre = document.createElement('span'), mid = document.createElement('span'), val = document.createElement('b');
+  const head = el('div', 'loss-line'), note = el('div', 'muted small');
+  head.append(pre, sel, mid, val);
+  box._update = (ans) => {
+    const known = ans != null && ans >= 0 && ans < D;
+    const k = known ? ans : best;
+    sel.value = known ? String(ans) : '';
+    const raw = data[k], p = Math.max(raw, 1e-7), loss = -Math.log(p);
+    pre.textContent = '正確答案 ';
+    mid.textContent = `${known ? '' : `(先用機率最高的「${names ? names[k] : k}」示範)`}:模型給它的機率 ${raw >= 0.001 ? (raw * 100).toFixed(1) + '%' : fmtP(raw)} → loss = −ln(${fmtP(p)}) ≈ `;
+    val.textContent = loss.toFixed(3);
+    const tip = loss < 0.1 ? '給這一類的機率接近 100%,loss 接近 0。'
+      : loss > lnD ? `給這一類的機率低於每類平分的 1/${D}(約 ${(100 / D).toFixed(1)}%),也就是 loss 大於 ln ${D} ≈ ${lnD.toFixed(2)},比完全亂猜還差。`
+      : '機率越接近 100%,loss 越接近 0。';
+    note.textContent = `${known ? '' : '這張圖不知道正確答案,可以從選單選。'}${tip}${raw < 1e-7 ? '(機率太小,用 0.0000001 代替,避免 ln 0 變成無限大。)' : ''}訓練就是一直調整權重,讓很多張圖片的這個數字平均變小;③ 訓練的 loss 曲線就是這種平均。`;
+  };
+  sel.onchange = () => {
+    const i = sel.value === '' ? null : Number(sel.value);
+    onAnswer(i);
+    document.querySelectorAll('.loss-box').forEach((b) => b._update && b._update(i)); // 資料流和訓練頁兩個面板同步
+  };
+  box.append(head, note);
+  box._update(answer);
+  container.appendChild(box);
+}
+
 export function lineChart(cv, series, { yMax, yMin = 0, xMax, title } = {}) {
   const ctx = cv.getContext('2d');
   // 依畫面上的實際大小畫(高解析度螢幕也清楚);畫布被藏起來時就用原本的尺寸

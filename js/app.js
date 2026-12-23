@@ -21,6 +21,8 @@ const S = {
   record: null, // 目前的訓練紀錄 { sig, source, meta, hist, teach, check }
   exampleKey: null,
   tplKey: null, // 目前的架構來自哪個範本(範本導覽用)
+  probeLabel: 7, // 輸入圖的正確答案(類別編號);自己寫的字或上傳的圖不知道,設為 null
+  probeKey: 'default7', // 這個答案屬於哪個任務的類別表(換任務後舊答案就不算數)
 };
 const SOURCE_LABEL = { example: '範例結果', colab: 'Colab 訓練', local: '本機訓練', browser: '快速試跑', file: '匯入的紀錄' };
 const rt = new Runtime();
@@ -548,7 +550,7 @@ function useRecordFile(rec, { source, withGraph }) {
   S.batchPts = [];
   setClassNames(classNames());
   // 有展示樣本時,輸入圖換成第一張(使用者自己的資料)
-  if (samples && samples.shape.join() === inShape().join()) { S.userProbe = true; S.probe = Float32Array.from(samples.images.subarray(0, samples.per)); setProbeFromSample(S.probe); }
+  if (samples && samples.shape.join() === inShape().join()) { S.userProbe = true; S.probe = Float32Array.from(samples.images.subarray(0, samples.per)); setProbeFromSample(S.probe, samples.labels[0]); }
   renderSamples();
   compute(); renderAll(); renderTrain();
   return check;
@@ -822,7 +824,7 @@ function renderDetailUI() {
   const det = $('#detail');
   if (!id) { det.innerHTML = '<div class="muted">畫布上還沒有可以計算的積木。</div>'; return; }
   const node = S.graph.nodes[id];
-  renderDetail(det, { node, act: S.acts[id] });
+  renderDetail(det, { node, act: S.acts[id], extra: lossExtra(id) });
   const tag = groupTag(id);
   if (tag) det.querySelector('.detail-head')?.insertAdjacentHTML('beforeend', ` <span class="strip-group">${tag}</span>`);
   const kind = BLOCKS[node.type].anim;
@@ -931,14 +933,14 @@ function defaultDigit() {
   padToProbe();
 }
 let drawing = false;
-pad.onpointerdown = (e) => { drawing = true; S.userProbe = true; pad.setPointerCapture(e.pointerId); stroke(e); };
+pad.onpointerdown = (e) => { drawing = true; S.userProbe = true; S.probeLabel = null; pad.setPointerCapture(e.pointerId); stroke(e); };
 pad.onpointermove = (e) => drawing && stroke(e);
 pad.onpointerup = () => { drawing = false; padToProbe(); probeChanged(); };
 function stroke(e) {
   const r = pad.getBoundingClientRect();
   pctx.fillStyle = '#fff'; pctx.beginPath(); pctx.arc(e.clientX - r.left, e.clientY - r.top, 7, 0, 7); pctx.fill();
 }
-$('#pad-clear').onclick = () => { clearPad(); padToProbe(); probeChanged(); };
+$('#pad-clear').onclick = () => { S.userProbe = true; S.probeLabel = null; clearPad(); padToProbe(); probeChanged(); };
 $('#pad-upload').onchange = (e) => {
   const f = e.target.files[0]; if (!f) return;
   const img = new Image();
@@ -959,7 +961,7 @@ $('#pad-upload').onchange = (e) => {
       const s = Math.min(img.width, img.height);
       pctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, pad.width, pad.height);
     }
-    S.userProbe = true;
+    S.userProbe = true; S.probeLabel = null;
     padToProbe(); probeChanged();
     URL.revokeObjectURL(img.src);
   };
@@ -976,7 +978,24 @@ function drawSample(cv, arr, [H, W, C], size) {
   if (C === 3) drawRGB(cv, H, W, arr, size);
   else drawGrid(cv, H, W, (i, j) => arr[i * W + j], { min: 0, max: 1, size });
 }
-function setProbeFromSample(arr) {
+// Softmax 細節面板的 loss 說明:只在「任務類別數的分類出口」顯示
+// 正確答案要屬於目前任務的類別表才算數;不知道就讓使用者自己選
+const labelKey = () => JSON.stringify([rt.task ? rt.task.dataset : 'mnist', rt.task ? rt.task.classes : 10, classNames()]);
+function isClassOut(id) {
+  const a = S.acts[id], N = rt.task ? rt.task.classes : 10;
+  return !!(S.an && S.an.sinks && S.an.sinks.length === 1 && S.an.sinks[0] === id && S.graph.nodes[id].type === 'Softmax' && a && a.shape.length === 1 && a.shape[0] === N);
+}
+function currentAnswer() {
+  if (S.probeLabel == null) return null;
+  if (S.probeKey === 'default7') return !rt.task || rt.task.dataset === 'mnist' ? S.probeLabel : null; // 開頁時畫的「7」只對 MNIST 有意義
+  return S.probeKey === labelKey() ? S.probeLabel : null;
+}
+function lossExtra(id) {
+  if (!isClassOut(id)) return {};
+  return { answer: currentAnswer(), onAnswer: (i) => { S.probeLabel = i; S.probeKey = i == null ? null : labelKey(); S.userProbe = true; } };
+}
+function setProbeFromSample(arr, label = null) {
+  S.probeLabel = label; S.probeKey = label == null ? null : labelKey();
   const shp = inShape();
   S.probe = Float32Array.from(arr);
   const c = document.createElement('canvas');
@@ -1021,7 +1040,7 @@ function renderSamples() {
       const wrong = preds && preds[i] !== smp.labels[i];
       c.title = `答案:${lab}${preds ? `・模型猜:${names[preds[i]] ?? preds[i]}` : ''}`;
       if (wrong) c.classList.add('wrong');
-      c.onclick = () => { S.userProbe = true; setProbeFromSample(arr); };
+      c.onclick = () => { S.userProbe = true; setProbeFromSample(arr, smp.labels[i]); };
       box.appendChild(c);
     }
     return;
@@ -1037,10 +1056,10 @@ function renderSamples() {
     const arr = S.mnist.sample(i);
     const c = document.createElement('canvas'); c.width = 28; c.height = 28; c.title = `數字 ${lab}`;
     drawGrid(c, 28, 28, (r, k) => arr[r * 28 + k], { min: 0, max: 1 });
-    c.onclick = () => { S.userProbe = true; setProbeFromSample(arr); };
+    c.onclick = () => { S.userProbe = true; setProbeFromSample(arr, lab); };
     box.appendChild(c);
     // 使用者還沒自己寫字時,換成真正的 MNIST「7」,比電腦字型更像訓練資料
-    if (lab === 7 && !S.userProbe) setProbeFromSample(arr);
+    if (lab === 7 && !S.userProbe && !S.autoSeven) { S.autoSeven = true; setProbeFromSample(arr, 7); }
   }
 }
 // 展示樣本在目前 epoch 的預測(每次換 epoch 重算)
@@ -1057,7 +1076,9 @@ function samplePreds() {
 }
 function classNames() {
   const t = S.record && S.record.sig === rt.sig && S.record.task;
-  return (t && Array.isArray(t.classes) && t.classes) || (rt.task ? rt.task.names : null) || [];
+  const names = (t && Array.isArray(t.classes) && t.classes) || (rt.task ? rt.task.names : null) || [];
+  // 類別名稱可能來自別人分享的紀錄:拿掉會被當成 HTML 的字元
+  return names.map((n) => String(n).replace(/[<>&"'`]/g, ''));
 }
 $('#load-samples').onclick = () => ensureMNIST().catch(() => {});
 
@@ -1100,6 +1121,15 @@ $('#btn-copy').onclick = async () => {
   setTimeout(() => ($('#btn-copy').textContent = '複製程式碼'), 1500);
 };
 for (const sel of ['#hp-epochs', '#hp-lr', '#hp-batch', '#hp-opt', '#hp-size']) $(sel).addEventListener('change', () => S.mode === 'code' && renderCode());
+// 優化器下方的說明:跟著選項換
+const OPT_HINT = {
+  adam: '<b>Adam</b>:每個權重各自調整步伐,很多情況下不太需要細調就能穩定下降,適合先用(學習率可以從 0.001 試起)。',
+  sgd: '<b>SGD</b>:每次照梯度走固定比例的一步,最單純;常常比較慢,學習率可以從 0.01 試起,再依 loss 曲線調整。',
+  momentum: '<b>SGD + Momentum</b>:像推球下坡,會累積前幾步的方向,通常比純 SGD 走得順;學習率可以從 0.01 試起。',
+};
+function renderOptHint() { $('#opt-hint').innerHTML = `優化器 = 依照梯度更新權重的方法。${OPT_HINT[$('#hp-opt').value] || ''}學習率太大,loss 可能上下震盪甚至變大。比較優化器時,要從未訓練的狀態開始、其他設定不變,再看 loss 曲線下降的速度(快速試跑可以先按「回到未訓練」,這會清掉網站目前記住的訓練紀錄)。`; }
+$('#hp-opt').addEventListener('change', renderOptHint);
+renderOptHint();
 
 // ---------- ③ 訓練 ----------
 function setStatus(t) { $('#train-status').textContent = t; }
@@ -1161,7 +1191,7 @@ function renderTrainSide() {
   const a = sink && S.acts[sink];
   const N = rt.task ? rt.task.classes : 10;
   if (a && a.shape.length === 1 && a.shape[0] === N && S.graph.nodes[sink].type === 'Softmax') {
-    renderDetail(pred, { node: S.graph.nodes[sink], act: a });
+    renderDetail(pred, { node: S.graph.nodes[sink], act: a, extra: lossExtra(sink) });
   } else pred.innerHTML = `<div class="muted small">架構的輸出不是 ${N} 類的機率。</div>`;
   renderConfusion();
   const kb = $('#train-kernels'); kb.innerHTML = '';
